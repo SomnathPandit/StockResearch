@@ -34,12 +34,6 @@ import guardrails
 
 load_dotenv(override=True)
 
-openai_api_key = os.getenv('OPENAI_API_KEY')
-if openai_api_key:
-    print(f"OpenAI API Key exists and begins {openai_api_key[:8]}")
-else:
-    print("OpenAI API Key not set - please head to the troubleshooting guide in the setup folder")
-
 """ openai_client = OpenAI(
     api_key=os.getenv("OPENAI_API_KEY")
 )
@@ -121,15 +115,16 @@ def initialize_agent() -> tuple[sqlite3.Connection, object]:
 
     return conn, llm_agent
 
-def doResearch():
+def doResearch(ticker: str | None = None) -> str:
+    sqllite_connection, llm_agent = initialize_agent()
     try:
-        sqllite_connection, llm_agent = initialize_agent()
-        config = {"configurable" : {"thread_id": f"stock-research-{configs.ticker}"}}
+        ticker = ticker or configs.ticker
+        config = {"configurable" : {"thread_id": f"stock-research-{ticker}"}}
         agent_response = llm_agent.invoke(
             {
                 "messages" : {
                     "role": "user", 
-                    "content": prompts.single_stock_researcher.format(ticker=configs.ticker)
+                    "content": prompts.single_stock_researcher.format(ticker=ticker)
                 },
                 "pinned_skills": ["stock-analysis"],
                 "skills_metadata": None
@@ -162,24 +157,22 @@ def doResearch():
         print('==RAW RESULT==')
         print(result.content)
         print('==END==')
+        return result.content
 
     finally:
         sqllite_connection.close()
 
-def doChat():
+def doChat(user_input: str | None = None, session_id: str = "research-chat") -> str | None:
+    sqllite_connection, llm_agent = initialize_agent()
     try:
-        sqllite_connection, llm_agent = initialize_agent()
+        config = {"configurable" : {"thread_id": session_id}}
 
-        config = {"configurable" : {"thread_id": f"research-chat"}}
-        while True:
-            user_input = input("Enter your message (or type 'quit' or 'exit' to exit): ")
-            if user_input.lower() in ["quit", "exit"]:
-                break
+        def send_message(message: str) -> str:
             agent_response = llm_agent.invoke(
                 {
                     "messages" : {
                         "role": "user", 
-                        "content": user_input
+                        "content": message
                     }
                 },
                 config=config
@@ -188,6 +181,15 @@ def doChat():
             print('==RAW RESULT==')
             print(result.content)
             print('==END==')
+            return result.content
+
+        if user_input is not None:
+            return send_message(user_input)
+        while True:
+            user_input = input("Enter your message (or type 'quit' or 'exit' to exit): ")
+            if user_input.lower() in ["quit", "exit"]:
+                break
+            send_message(user_input)
 
     finally:
         sqllite_connection.close()
